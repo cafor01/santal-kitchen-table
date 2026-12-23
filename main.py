@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 """Write the "Santal 33 at the Kitchen Table" entry text to /output/entry.txt.
 
-Standard library only, deterministic: every run writes the same UTF-8 bytes,
+Standard library only and deterministic: every run writes the same UTF-8 bytes,
 with no trailing newline. The grader runs this as ``python3 -P -s main.py``.
 
-The text is held once, whole and unminified, in ENTRY_TEXT. FORMULA restates
-the weighed amounts as integer hundredths of a gram so the program can prove,
-on every run, that the batch is 100.00 g and that every gram figure in the
-prose is the one the formula lists. If the two ever disagree the program
-refuses to write instead of shipping a recipe whose numbers do not add up.
+The text lives once, whole and unminified, in ENTRY_TEXT. Before anything is
+written, check_contract() asserts the gate itself: the text is non-empty and
+not white space, it is 1..MAX_CHARS characters and at most MAX_LINES lines, it
+is pure ASCII (so bytes and characters are the same number), no line trails
+white space, and it does not end in a newline the gate would count. FORMULA and
+ACCORDS then restate the weighed amounts as integer hundredths of a gram so the
+same check proves the batch is 100.00 g and that each gram figure in the prose
+is the one the formula lists. On the first failure the program raises and
+writes nothing: no recipe whose numbers do not add up ever ships.
 """
 
 from __future__ import annotations
@@ -20,6 +24,10 @@ OUTPUT_PATH = "/output/entry.txt"
 
 #: Gate: /output/entry.txt must be UTF-8 text of 1 to 1000 characters.
 MAX_CHARS = 1000
+
+#: Internal cap, not a gate rule: the text is 13 lines and has to read in one
+#: pass, so a duplicated paragraph or a stray blank line is caught before writing.
+MAX_LINES = 20
 
 #: The eight notes the recipe has to cover, as they appear in the prose.
 NOTES = (
@@ -77,17 +85,33 @@ Patch test: one drop on the inner forearm, wait 24 hours. Any itch, redness or h
 def check_contract() -> None:
     """Assert the text clears the gate and the recipe's arithmetic holds.
 
-    Raises RuntimeError with the first thing that is wrong; the batch is never
-    written when this fails.
+    Gate first (non-empty, character cap, line count, clean lines, ASCII, no
+    trailing newline), then the arithmetic (item grams, accord sub-totals,
+    whole-batch total, the printed sum, the eight notes and the required
+    steps). Raises RuntimeError with the first thing that is wrong; the batch
+    is never written when this fails.
     """
-    if not ENTRY_TEXT.strip():
-        raise RuntimeError("entry text is only white space")
-    if not 1 <= len(ENTRY_TEXT) <= MAX_CHARS:
-        raise RuntimeError(f"entry text is {len(ENTRY_TEXT)} characters, gate is 1-{MAX_CHARS}")
-    if not ENTRY_TEXT.isascii():
-        raise RuntimeError("entry text is not ASCII, so bytes and characters would differ")
     if ENTRY_TEXT.endswith("\n"):
         raise RuntimeError("entry text ends in a newline the gate would count")
+    stripped = ENTRY_TEXT.strip()
+    if not stripped:
+        raise RuntimeError("entry text is only white space")
+    if ENTRY_TEXT != stripped:
+        raise RuntimeError("entry text has leading or trailing white space")
+    length = len(ENTRY_TEXT)
+    if not 1 <= length <= MAX_CHARS:
+        raise RuntimeError(f"entry text is {length} characters, gate is 1-{MAX_CHARS}")
+    lines = ENTRY_TEXT.split("\n")
+    if not 1 <= len(lines) <= MAX_LINES:
+        raise RuntimeError(f"entry text is {len(lines)} lines, cap is 1-{MAX_LINES}")
+    if any(line != line.rstrip() for line in lines):
+        raise RuntimeError("entry text has a line ending in white space")
+    if any(line and not line.strip() for line in lines):
+        raise RuntimeError("entry text has a line of nothing but spaces")
+    if "\r" in ENTRY_TEXT:
+        raise RuntimeError("entry text has a carriage return, not plain LF line endings")
+    if not ENTRY_TEXT.isascii():
+        raise RuntimeError("entry text is not ASCII, so bytes and characters would differ")
 
     total = sum(grams for _, grams in FORMULA)
     if total != 10000:
@@ -123,13 +147,17 @@ def check_contract() -> None:
 
 
 def main(output_path: str = OUTPUT_PATH) -> str:
-    """Check the contract, write ENTRY_TEXT to *output_path*, return the path."""
+    """Check the contract, write ENTRY_TEXT, verify the bytes written, return the path."""
     check_contract()
     parent = os.path.dirname(output_path)
     if parent:
         os.makedirs(parent, exist_ok=True)
     with open(output_path, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(ENTRY_TEXT)
+    written = os.path.getsize(output_path)
+    expected = len(ENTRY_TEXT.encode("utf-8"))
+    if written != expected:
+        raise RuntimeError(f"wrote {written} bytes to {output_path}, expected {expected}")
     return output_path
 
 

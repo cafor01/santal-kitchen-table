@@ -104,7 +104,11 @@ The gate facts: valid UTF-8, pure ASCII (bytes equal characters), 988 characters
 1–1000), not white space only, 13 lines, 182 words, no trailing newline. The text names all
 eight notes, states a 100.00 g batch, maceration, a 4-week cure and a patch test, and the
 gram arithmetic closes at all three levels. The program's own `check_contract()` re-asserts
-these before it writes.
+these before it writes, and it was negative-tested: an emptied or white-space-only body, a
+text over 1000 characters, a trailing space on a line, a line of spaces, a trailing newline,
+CRLF line endings, a non-ASCII character, a changed sandalwood figure and a dropped
+"patch test" each make it raise instead of writing. It also re-reads the written file and
+checks the byte count matches before returning.
 
 ## License
 
